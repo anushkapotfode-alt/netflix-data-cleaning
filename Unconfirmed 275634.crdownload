@@ -1,0 +1,30 @@
+import pandas as pd, matplotlib; matplotlib.use('Agg'); import matplotlib.pyplot as plt, textwrap
+r=pd.read_csv('n.csv');d=r.copy();log=[]
+dup=int(r.duplicated().sum()); dt=int(r.duplicated(['title','type','release_year']).sum())
+log.append(("Checked duplicates (full row; title + type + year)",f"{dup} and {dt} found, no rows removed"))
+o=d.select_dtypes(exclude='number').columns
+n=0
+for c in o:
+    s=d[c].str.strip().str.replace(r'\s+',' ',regex=True); n+=int(((s!=d[c])&d[c].notna()).sum()); d[c]=s
+log.append(("Removed extra spaces",f"{n} cells"))
+for c,v in [('director','Unknown'),('cast','Unknown'),('country','Unknown'),('rating','Not Rated'),('date_added','Unknown')]:
+    k=int(d[c].isna().sum())
+    if c=='date_added':
+        p=pd.to_datetime(d[c],format='%B %d, %Y',errors='coerce'); assert p.isna().sum()==k
+        d[c]=p.dt.strftime('%Y-%m-%d'); log.append(("Changed date_added to YYYY-MM-DD",f"{int(p.notna().sum())} cells"))
+    d[c]=d[c].fillna(v); log.append((f"Filled blank {c} with '{v}'",f"{k} cells"))
+k=int((d.rating=='UR').sum());d.rating=d.rating.replace('UR','NR');log.append(("Merged rating label 'UR' into 'NR' (both mean unrated)",f"{k} cells"))
+num=d.duration.str.extract(r'(\d+)')[0].astype(int)
+d['duration_value']=num;d['duration_unit']=d.duration.str.extract(r'\d+ (\w+)')[0].replace('Seasons','Season')
+log.append(("Split duration into number and unit (new columns)",f"{len(d)} rows"))
+with pd.ExcelWriter('netflix_cleaned.xlsx') as w:
+    d.to_excel(w,sheet_name='Cleaned',index=False);r.to_excel(w,sheet_name='Raw',index=False)
+    pd.DataFrame(log,columns=['Change','Result']).to_excel(w,sheet_name='Change log',index=False)
+idx=r[r.director.isna()|r.country.isna()].index[:8]
+cols=['show_id','title','director','country','date_added','rating']
+for x,f in [(r,'before.png'),(d,'after.png')]:
+    fig,a=plt.subplots(figsize=(10,3));a.axis('off')
+    t=a.table(cellText=[[textwrap.shorten(str(v),28,placeholder='…') if pd.notna(v) else '' for v in row] for row in x.loc[idx,cols].values],colLabels=cols,loc='center',cellLoc='left',colWidths=[.08,.26,.2,.17,.18,.11])
+    t.auto_set_font_size(False);t.set_fontsize(8);t.scale(1,1.5);plt.savefig(f,dpi=180,bbox_inches='tight')
+import json
+json.dump(dict(log=log,rows=len(r),cols=r.shape[1]),open('s.json','w'))
